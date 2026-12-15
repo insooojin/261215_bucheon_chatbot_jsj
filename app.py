@@ -1,13 +1,15 @@
 """카공이 - 서울 카공(공부·노트북) 카페 안내 웹 챗봇
 (Groq 한도를 다 쓰면 Gemini 로 자동 전환)
 
-1. Groq 가 대화를 보고 구글 지도 검색어를 만듦 (예: "신촌역 카공 카페")
-2. 구글 지도(Places API)에서 카페 5곳을 검색 → 평점·영업시간·리뷰를 가져옴
-3. Groq 가 검색된 카페 안에서만 골라 추천 (가게·정보를 지어내지 않음)
+1. Groq 가 대화를 보고 검색어를 만듦 (예: "신촌역 카공 카페")
+2. 네이버 지역 검색으로 서울 카페 최대 5곳을 찾음
+3. 카페마다 빠진 정보(영업시간·카공 포인트·평점)를 블로그 → 네이버 카페 글 → 구글 지도 순서로 채움
+4. Groq 가 검색된 카페 안에서만 골라 추천 (가게·정보를 지어내지 않음)
 """
 
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import quote
 
@@ -32,7 +34,7 @@ MAX_HISTORY = 6  # 모델에 보내는 최근 대화 개수 (Groq 무료 분당 
 STUDY_WORDS = ["콘센트", "와이파이", "wifi", "노트북", "공부", "카공", "조용", "좌석", "넓", "작업"]
 
 # ------------------------------------------------------------------ 프롬프트
-QUERY_PROMPT = """대화를 보고 구글 지도에서 검색할 검색어 하나를 만들어.
+QUERY_PROMPT = """대화를 보고 네이버 지도에서 검색할 검색어 하나를 만들어.
 - 서울의 동네·역이 나오면 '동네 + 조건 + 카페' (예: 신촌역 조용한 카페, 강남역 24시 카페, 합정 스터디카페)
   조건이 없으면 '동네 카공 카페'. 이어지는 질문이면 이전 대화의 동네를 그대로 써.
 - 서울이 아닌 지역이면 OTHER
@@ -51,13 +53,13 @@ ANSWER_PROMPT = """너는 '카공이'야. 서울에서 공부하거나 노트북
 규칙:
 1. 아래 [검색된 카페] 안에 있는 카페와 정보만 사용해. 목록에 없는 가게나 정보는 절대 지어내지 마.
 2. 목록이 없으면 추천하지 말고 "서울의 어느 동네·역 근처인지" 물어봐.
-3. 추천은 최대 3곳. 리뷰에 카공 관련 내용(콘센트, 와이파이, 넓은 좌석, 조용함, 공부·노트북)이 있는 곳을 우선 골라.
+3. 추천은 최대 3곳. 카공 관련 내용(콘센트, 와이파이, 넓은 좌석, 조용함, 공부·노트북)이 있는 곳을 우선 골라.
    사용자의 조건(24시간, 늦게까지, 조용한 곳 등)이 있으면 그 조건에 맞는 곳만 골라.
 4. 각 카페는 이 형식으로 써:
-   [[카페 이름]] ★평점
+   [[카페 이름]] ★평점 (평점이 없으면 생략)
    - 주소
-   - 카공 포인트: 리뷰에서 확인된 내용만. 없으면 "리뷰에서 확인 안 됨"
-   - 영업시간: 목록의 영업시간 그대로 + "(구글 지도 기준, 변동 가능)"
+   - 카공 포인트: 목록의 카공 관련 내용을 요약 + "(출처 기준)". 예: 콘센트 많음 (블로그 후기 2026.03 기준). 없으면 "후기에서 확인 안 됨"
+   - 영업시간: 목록의 영업시간 그대로 + "(출처 기준, 변동 가능)". 예: 매일 11:30~22:30 (블로그 후기 2026.01 기준, 변동 가능). 없으면 "확인 안 됨, 방문 전 네이버 지도에서 확인해 주세요"
 5. 카페 이름은 목록에 적힌 그대로 [[ ]] 로 감싸. 화면에서 지도 링크로 바뀌어. 링크 주소는 직접 쓰지 마.
 6. 한국어로 친절하고 간결하게. 마크다운 표·제목(#)·굵은 글씨(**)는 쓰지 마.
 
@@ -114,46 +116,181 @@ def naver_map_url(name, address):
     return "https://map.naver.com/p/search/" + quote(f"{name} {gu}".strip())
 
 
+# ------------------------------------------------------------------ 네이버 검색 (NAVER API HUB)
+NAVER_URL = "https://naverapihub.apigw.ntruss.com/search/v1/"
+NAVER_HEADERS = {
+    "X-NCP-APIGW-API-KEY-ID": os.getenv("NAVER_CLIENT_ID", ""),
+    "X-NCP-APIGW-API-KEY": os.getenv("NAVER_CLIENT_SECRET", ""),
+}
+# '영업시간: 매일 11:30 ~ 22:30' 같은 블로그 글 속 영업시간 (주차장 '24시간 영업' 같은 문장은 안 잡히게 '시간 :' 형식만)
+HOURS_LABEL_RE = re.compile(r"(?:영업|운영)\s*시간\s*[:：]")
+TIME_RANGE_RE = re.compile(r"\d{1,2}(?:\s*[:：시]\s*\d{0,2})?\s*[~\-–]\s*\d{1,2}")
+TIME_RE = re.compile(r"\d{1,2}\s*(?:[:：]\s*\d{2}|시)")  # 마지막 시각 뒤의 군더더기를 자를 때 사용
+# 영업시간 뒤에 이어지는 다른 정보에서 자름 ('월~금 10-22시 / 주말 10-22시 연락처 : ...' → 연락처 앞까지)
+HOURS_STOP_RE = re.compile(r"주차|전화|연락처|문의|위치|주소|메뉴|좌석|웨이팅|가격|휴무|라스트|☎|☏|#|\.\.\.|…")
+
+
+def strip_tags(text):
+    return re.sub(r"<[^>]+>", "", text).replace("&amp;", "&").replace("&quot;", '"').replace("&lt;", "<").replace("&gt;", ">")
+
+
+def naver_search(kind, query, display):
+    """kind = local(지역) / blog(블로그) / cafearticle(네이버 카페 글)"""
+    res = requests.get(NAVER_URL + kind, params={"query": query, "display": display},
+                       headers=NAVER_HEADERS, timeout=10)
+    res.raise_for_status()
+    return res.json().get("items", [])
+
+
 def search_cafes(query):
-    """구글 지도 텍스트 검색 → 서울 카페 최대 5곳"""
+    """네이버 지역 검색 → 서울 카페 최대 5곳 (스터디카페는 제외)
+    '합정 콘센트 많은 카페' 처럼 조건이 붙으면 결과가 없을 때가 있어 '동네 카공 카페' → '동네 카페' 로 넓혀 다시 검색"""
+    area = query.split()[0]
+    cafes, seen = [], set()
+    for q in dict.fromkeys([query, f"{area} 카공 카페", f"{area} 카페"]):
+        for it in naver_search("local", q, 5):
+            name, address = strip_tags(it["title"]), it.get("roadAddress") or it.get("address", "")
+            category = it.get("category", "")
+            if name in seen or "서울" not in address or "카페" not in category or "스터디카페" in category:
+                continue
+            seen.add(name)
+            cafes.append({"name": name, "category": category, "address": address,
+                          "url": naver_map_url(name, address)})
+        if len(cafes) >= 3:
+            break
+    cafes = cafes[:5]
+    with ThreadPoolExecutor(max_workers=5) as pool:  # 카페 5곳을 동시에 조사
+        list(pool.map(fill_info, cafes))
+    return cafes
+
+
+# ------------------------------------------------------------------ 빠진 정보 채우기: 블로그 → 네이버 카페 → 구글 지도
+def same_place(cafe, text):
+    """글이 이 카페 이야기인지 (띄어쓰기 무시하고 카페 이름이 들어 있는지)"""
+    return cafe["name"].replace(" ", "").lower() in text.replace(" ", "").lower()
+
+
+def study_snippets(text):
+    """글에서 카공 관련 단어 주변 문장만 잘라냄"""
+    out = []
+    for w in STUDY_WORDS:
+        i = text.lower().find(w)
+        if i >= 0:
+            out.append("…" + " ".join(text[max(0, i - 40): i + 60].split()) + "…")
+            break
+    return out
+
+
+def find_hours(text):
+    """'... 영업시간: 평일 10-22시 / 주말 10-22시 연락처 : 0507...' → '평일 10-22시 / 주말 10-22시'
+    요일별로 다른 영업시간이 잘리지 않도록 다음 정보(연락처·주차 등)가 나올 때까지 이어서 가져옴"""
+    m = HOURS_LABEL_RE.search(text)
+    if not m:
+        return ""
+    rest = HOURS_STOP_RE.split(text[m.end(): m.end() + 80])[0]
+    rest = " ".join(rest.replace("[", " ").replace("]", " ").split())
+    if not TIME_RANGE_RE.search(rest):
+        return ""
+    rest = rest[: list(TIME_RE.finditer(rest))[-1].end()]  # 마지막 시각까지만
+    if rest.count("(") > rest.count(")"):
+        rest += ")"
+    rest = rest.strip(" /,|·-")
+    if not covers_all_days(rest):  # 글이 잘려 '월·화·수' 만 남은 경우
+        rest += " (나머지 요일은 확인 안 됨)"
+    return rest
+
+
+def covers_all_days(hours):
+    """영업시간 글이 일주일을 다 다루는지 ('매일', '평일+주말', '월~금, 토, 일' 등)"""
+    if "매일" in hours or ("평일" in hours and "주말" in hours):
+        return True
+    days = "월화수목금토일"
+    found = set(re.findall(r"[월화수목금토일]", hours))
+    for a, b in re.findall(r"([월화수목금토일])\s*~\s*([월화수목금토일])", hours):
+        found |= set(days[days.index(a): days.index(b) + 1])
+    if "평일" in hours:
+        found |= set("월화수목금")
+    if "주말" in hours:
+        found |= set("토일")
+    return not found or len(found) == 7  # 요일이 하나도 없으면 매일 같은 시간으로 봄
+
+
+def fill_from_posts(cafe, kind, label):
+    gu = next((w for w in cafe["address"].split() if w.endswith("구")), "")
+    try:
+        posts = naver_search(kind, f"{cafe['name']} {gu}", 10)
+    except requests.RequestException:
+        return
+    for post in posts:
+        text = strip_tags(post["title"] + " " + post["description"])
+        if not same_place(cafe, text):
+            continue
+        date = post.get("postdate", "")  # 블로그만 작성일이 있음 (네이버 카페 글은 없음)
+        src = f"{label} {date[:4]}.{date[4:6]}" if date else label
+        hours = find_hours(text)
+        if hours and "hours" not in cafe:
+            cafe["hours"], cafe["hours_src"] = hours, src
+        if len(cafe.setdefault("study", [])) < 2:
+            cafe["study"] += [(s, src) for s in study_snippets(text)]
+
+
+def fill_from_google(cafe):
     fields = ",".join("places." + f for f in [
-        "displayName", "formattedAddress", "rating", "userRatingCount",
+        "formattedAddress", "rating", "userRatingCount",
         "regularOpeningHours.periods", "currentOpeningHours.openNow", "reviews",
     ])
-    res = requests.post(
-        "https://places.googleapis.com/v1/places:searchText",
-        json={"textQuery": query, "languageCode": "ko", "regionCode": "KR", "pageSize": 5},
-        headers={"X-Goog-Api-Key": GOOGLE_API_KEY, "X-Goog-FieldMask": fields},
-        timeout=15,
-    )
-    res.raise_for_status()
-
-    cafes = []
-    for p in res.json().get("places", []):
-        if "서울" not in p.get("formattedAddress", ""):
-            continue
+    try:
+        res = requests.post(
+            "https://places.googleapis.com/v1/places:searchText",
+            json={"textQuery": f"{cafe['name']} {cafe['address']}", "languageCode": "ko",
+                  "regionCode": "KR", "pageSize": 1},
+            headers={"X-Goog-Api-Key": GOOGLE_API_KEY, "X-Goog-FieldMask": fields},
+            timeout=15,
+        )
+        res.raise_for_status()
+        places = res.json().get("places", [])
+    except requests.RequestException:
+        return
+    gu = next((w for w in cafe["address"].split() if w.endswith("구")), "")
+    if not places or gu not in places[0].get("formattedAddress", ""):  # 다른 동네 가게면 버림
+        return
+    p = places[0]
+    if "rating" in p:
+        cafe["rating"], cafe["rating_count"] = p["rating"], p.get("userRatingCount", 0)
+    if "hours" not in cafe and p.get("regularOpeningHours"):
+        cafe["hours"], cafe["hours_src"] = format_hours(p["regularOpeningHours"]), "구글 지도"
+        cafe["open_now"] = {True: "지금 영업 중", False: "지금 영업 종료"}.get(
+            p.get("currentOpeningHours", {}).get("openNow"), "")
+    if len(cafe.setdefault("study", [])) < 2:
         reviews = [r["text"]["text"] for r in p.get("reviews", []) if r.get("text")]
-        study = [r for r in reviews if any(w in r.lower() for w in STUDY_WORDS)]
-        cafes.append({
-            "name": clean_name(p["displayName"]["text"]),
-            "address": p["formattedAddress"].replace("대한민국 ", ""),
-            "rating": p.get("rating", "없음"),
-            "rating_count": p.get("userRatingCount", 0),
-            "hours": format_hours(p.get("regularOpeningHours", {})),
-            "open_now": {True: "지금 영업 중", False: "지금 영업 종료"}.get(
-                p.get("currentOpeningHours", {}).get("openNow"), ""),
-            "reviews": [" ".join(r.split())[:150] for r in study[:2]],  # 카공 관련 리뷰 2개, 150자까지
-            "url": naver_map_url(clean_name(p["displayName"]["text"]), p["formattedAddress"]),
-        })
-    return cafes
+        cafe["study"] += [(s, "구글 리뷰") for r in reviews for s in study_snippets(r)][: 2 - len(cafe["study"])]
+
+
+def missing(cafe):
+    return "hours" not in cafe or not cafe.get("study") or "rating" not in cafe
+
+
+def fill_info(cafe):
+    """영업시간·카공 포인트·평점을 블로그 → 네이버 카페 글 → 구글 지도 순서로 찾고, 다 찾으면 멈춤
+    (평점은 구글에만 있어서 구글은 보통 마지막에 한 번 부름)"""
+    fill_from_posts(cafe, "blog", "블로그 후기")
+    if "hours" not in cafe or not cafe.get("study"):
+        fill_from_posts(cafe, "cafearticle", "네이버 카페 글")
+    if missing(cafe):
+        fill_from_google(cafe)
 
 
 def cafes_to_text(cafes):
     lines = []
     for c in cafes:
-        lines.append(f"- {c['name']} | ★{c['rating']} (리뷰 {c['rating_count']}개) | {c['address']}")
-        lines.append(f"  영업시간: {c['hours']} {c['open_now']}")
-        lines += [f"  리뷰: {r}" for r in c["reviews"]] or ["  리뷰: 카공 관련 리뷰 없음"]
+        rating = f"★{c['rating']} (구글 리뷰 {c['rating_count']}개)" if "rating" in c else "평점 정보 없음"
+        lines.append(f"- {c['name']} | {c['category']} | {rating} | {c['address']}")
+        if "hours" in c:
+            lines.append(f"  영업시간: {c['hours']} {c.get('open_now', '')} (출처: {c['hours_src']})")
+        else:
+            lines.append("  영업시간: 확인 안 됨")
+        lines += [f"  카공 관련 내용 (출처: {src}): {s}" for s, src in c.get("study", [])[:2]] \
+            or ["  카공 관련 내용: 없음"]
     return "\n".join(lines) or "(없음)"
 
 
@@ -224,7 +361,7 @@ def chat():
         if query == "OTHER":
             return jsonify(answer=OTHER_AREA_ANSWER, links={})
 
-        # 2) 구글 지도에서 카페 검색
+        # 2) 네이버에서 카페 검색 + 빠진 정보 채우기
         cafes = [] if not query or query == "NONE" else search_cafes(query)
 
         # 3) 검색된 카페 안에서 추천
@@ -244,4 +381,6 @@ def chat():
 if __name__ == "__main__":
     if not (os.getenv("GROQ_API_KEY") and GOOGLE_API_KEY):
         raise SystemExit(".env 에 GROQ_API_KEY 와 GOOGLE_MAPS_API_KEY 를 넣어주세요. (.env.example 참고)")
+    if not all(NAVER_HEADERS.values()):
+        raise SystemExit(".env 에 NAVER_CLIENT_ID 와 NAVER_CLIENT_SECRET 을 넣어주세요. (.env.example 참고)")
     app.run(debug=True)
