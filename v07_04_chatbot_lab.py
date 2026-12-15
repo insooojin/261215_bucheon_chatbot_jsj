@@ -3,7 +3,7 @@
 1. 사용자가 말한 위치(예: 강남역)를 구글 지도(Places API)로 찾아 좌표를 얻음
 2. 그 근처(반경 1km) 카페를 구글 지도에서 검색해 가까운 순으로 정렬
    → 영업시간·지금 영업 중 여부·평점·방문자 리뷰를 함께 가져옴
-3. 카페마다 네이버 블로그 후기(NAVER API HUB)를 검색해 카공 정보(콘센트·분위기 등)를 보충 (선택)
+3. 카페마다 네이버 블로그 후기·카페 글(NAVER API HUB)을 검색해 카공 정보(콘센트·분위기 등)를 보충 (선택)
 4. Groq 가 '검색된 정보 안에서만' 골라 추천 (가게·정보를 지어내지 않음)
 """
 
@@ -28,7 +28,7 @@ NAVER_HEADERS = {
     "X-NCP-APIGW-API-KEY-ID": os.getenv("NAVER_CLIENT_ID", ""),
     "X-NCP-APIGW-API-KEY": os.getenv("NAVER_CLIENT_SECRET", ""),
 }
-# 네이버 키가 있을 때만 블로그 후기 사용 ('여기에_...' 자리표시는 키 없음으로 취급)
+# 네이버 키가 있을 때만 블로그 후기·카페 글 사용 ('여기에_...' 자리표시는 키 없음으로 취급)
 USE_NAVER = all(v and not v.startswith("여기에") for v in NAVER_HEADERS.values())
 MODEL = "openai/gpt-oss-20b"
 
@@ -136,30 +136,31 @@ def find_cafes(location, keyword=""):
     return sorted(cafes.values(), key=lambda c: c["distance"])
 
 
-# 3. 네이버 블로그 후기 (선택) ----------------------------------------------------
+# 3. 네이버 블로그 후기·카페 글 (선택) ----------------------------------------------
 def clean(text):
     """<b> 같은 HTML 태그와 &amp; 같은 기호 정리"""
     return html.unescape(re.sub(r"<[^>]+>", "", text)).strip()
 
 
-def blog_reviews(cafe_name):
-    """카페 이름으로 블로그 후기 검색. 실패해도 답변은 계속되도록 빈 목록 반환"""
+def naver_reviews(kind, cafe_name):
+    """카페 이름으로 네이버 글 검색. kind: 'blog'(블로그) 또는 'cafearticle'(네이버 카페 글)
+    실패해도 답변은 계속되도록 빈 목록 반환"""
     try:
         res = requests.get(
-            "https://naverapihub.apigw.ntruss.com/search/v1/blog",
+            f"https://naverapihub.apigw.ntruss.com/search/v1/{kind}",
             params={"query": f"{cafe_name} 카공", "display": 3},
             headers=NAVER_HEADERS,
             timeout=10,
         )
         res.raise_for_status()
     except requests.RequestException as e:
-        print(f"   (네이버 블로그 검색 실패: {e})")
+        print(f"   (네이버 {kind} 검색 실패: {e})")
         return []
     lines = []
     for p in res.json()["items"]:
-        d = p.get("postdate", "")
-        date = f"{d[:4]}.{d[4:6]}.{d[6:]}" if len(d) == 8 else "날짜 미상"
-        lines.append(f"      · ({date} 작성) {clean(p['title'])} - {clean(p['description'])}")
+        d = p.get("postdate", "")  # 카페 글은 작성일 정보가 없음
+        date = f"{d[:4]}.{d[4:6]}.{d[6:]} 작성" if len(d) == 8 else "작성일 미상"
+        lines.append(f"      · ({date}) {clean(p['title'])} - {clean(p['description'])}")
     return lines
 
 
@@ -178,7 +179,8 @@ def build_context(location, cafes):
             *([f"      · {r}" for r in c["reviews"]] or ["      · 리뷰 없음"]),
         ]
         if USE_NAVER:
-            lines += ["    네이버 블로그 후기:", *(blog_reviews(c["name"]) or ["      · 후기 없음"])]
+            lines += ["    네이버 블로그 후기:", *(naver_reviews("blog", c["name"]) or ["      · 후기 없음"])]
+            lines += ["    네이버 카페 글:", *(naver_reviews("cafearticle", c["name"]) or ["      · 글 없음"])]
         lines += [f"    구글 지도 링크: {c['google_url']}",
                   f"    네이버 지도 링크: https://map.naver.com/p/search/{quote(c['name'])}"]
     return "\n".join(lines)
@@ -194,7 +196,7 @@ SYSTEM_PROMPT = """너는 '카공이'야. 서울에서 공부하거나 노트북
 4. 각 카페는 아래 형식으로 답해:
    ① 카페 이름 (약 OOOm) ★평점
    - 주소
-   - 카공 포인트: 구글 리뷰·블로그 후기에서 확인된 내용만 (출처를 '구글 리뷰' 또는 '블로그 후기'로 표시)
+   - 카공 포인트: 구글 리뷰·블로그 후기에서 확인된 내용만 (출처를 '구글 리뷰', '블로그 후기', '네이버 카페 글' 중 하나로 표시)
    - 영업시간: 구글 지도 영업시간을 짧게 요약하고 "(구글 지도 기준, 변동 가능)" + 지금 영업 중 여부. 정보가 없으면 "확인 안 됨"
    - 지도: 구글 지도 링크, 네이버 지도 링크 그대로
 5. 리뷰·후기에 근거가 없으면 "리뷰에서 확인 안 됨"이라고 솔직하게 말해.

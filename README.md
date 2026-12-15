@@ -12,7 +12,7 @@ Groq API 로 만든 터미널 챗봇입니다.
 - 📝 리뷰에서 콘센트·와이파이·좌석·조용함 같은 카공 관련 내용만 뽑아 '카공 포인트'로 정리 (출처 표시)
 - 🕒 영업시간은 *구글 지도 기준, 변동 가능* 으로 표시. 정보가 없으면 "확인 안 됨"
 - 🗺️ 카페마다 구글 지도·네이버 지도 링크
-- 📰 (선택) 네이버 블로그 후기로 카공 정보 보충
+- 📰 (선택) 네이버 블로그 후기·네이버 카페 글로 카공 정보 보충
 - 💬 이전 대화와 위치를 기억해서 "그 중에 지금 열려 있는 곳은?" 같은 이어지는 질문 가능
 - 🚫 서울이 아닌 지역은 정중히 거절
 
@@ -23,7 +23,7 @@ Groq API 로 만든 터미널 챗봇입니다.
 | 언어 | Python 3.11 |
 | LLM API | [Groq](https://console.groq.com) · 모델 `openai/gpt-oss-20b` |
 | 지도 API | [Google Places API (New)](https://developers.google.com/maps/documentation/places/web-service/text-search) - Text Search |
-| 검색 API (선택) | [NAVER API HUB](https://www.ncloud.com/product/applicationService/naverApiHub) - 블로그 검색 (`/search/v1/blog`) |
+| 검색 API (선택) | [NAVER API HUB](https://www.ncloud.com/product/applicationService/naverApiHub) - 블로그 검색 (`/search/v1/blog`), 카페글 검색 (`/search/v1/cafearticle`) |
 | 라이브러리 | `groq`, `python-dotenv`, `requests` |
 
 ## 실행 방법
@@ -53,7 +53,7 @@ NAVER_CLIENT_SECRET=여기에_네이버_client_secret  # 선택
 |----|:----:|-----------|
 | `GROQ_API_KEY` | ✅ | https://console.groq.com/keys |
 | `GOOGLE_MAPS_API_KEY` | ✅ | [Google Cloud 콘솔](https://console.cloud.google.com) → 프로젝트 만들기 → 결제 계정 연결 → **Places API (New)** 사용 설정 → 사용자 인증 정보 → API 키 만들기 |
-| `NAVER_CLIENT_ID` / `NAVER_CLIENT_SECRET` | 선택 | [네이버 클라우드 플랫폼](https://www.ncloud.com) 가입 → 콘솔 → Application Services → **NAVER API HUB** → 서비스 이용 신청 → Application 등록(검색 API 선택) → Client ID / Secret. 없으면 블로그 후기 없이 동작 |
+| `NAVER_CLIENT_ID` / `NAVER_CLIENT_SECRET` | 선택 | [네이버 클라우드 플랫폼](https://www.ncloud.com) 가입 → 콘솔 → Application Services → **NAVER API HUB** → 서비스 이용 신청 → Application 등록(**블로그**, **카페** 검색 API 선택) → Client ID / Secret. 없으면 네이버 후기 없이 동작 |
 
 > `.env` 는 `.gitignore` 에 등록되어 있어 GitHub 에 올라가지 않습니다.
 > 구글 Places API 는 결제 계정 연결이 필요하지만, 월 무료 사용량 안에서 과제 수준으로는 비용이 들지 않습니다.
@@ -70,7 +70,7 @@ NAVER_CLIENT_SECRET=여기에_네이버_client_secret  # 선택
  ③ 구글 지도 검색 "노트북 하기 좋은 카페", "스터디카페" (② 좌표 주변 우선)
       → 카페만, 반경 1km 이내만, 가까운 순 최대 5곳
       → 평점·영업시간·지금 영업 중·리뷰(카공 관련 문장만 발췌)
- ④ (선택) 카페마다 네이버 블로그 검색 "OO 카공" → 후기 요약·작성일
+ ④ (선택) 카페마다 네이버 블로그·카페글 검색 "OO 카공" → 후기 요약 (블로그는 작성일 포함)
  ⑤ Groq: [검색 결과] 안에서만 최대 3곳 추천
 ```
 
