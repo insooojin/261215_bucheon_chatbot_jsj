@@ -20,7 +20,7 @@ from groq import Groq, RateLimitError
 
 load_dotenv(Path(__file__).with_name(".env"))
 
-client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+client = Groq(api_key=os.getenv("GROQ_API_KEY") or "키없음")  # 키가 없으면 아래 실행부에서 안내 문구를 띄움
 GOOGLE_API_KEY = os.getenv("GOOGLE_MAPS_API_KEY", "")
 # 기본 모델 → 하루 요청 한도(무료 100회)를 다 쓰면 다음 모델로 자동 전환 (한도는 모델별로 따로 계산됨)
 MODELS = ["openai/gpt-oss-20b", "openai/gpt-oss-120b"]
