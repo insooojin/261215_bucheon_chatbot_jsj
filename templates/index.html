@@ -44,7 +44,7 @@
 <div class="app">
   <header>
     <h1>☕ 카공이</h1>
-    <p>서울에서 공부·노트북 작업하기 좋은 카페를 구글 지도 리뷰로 찾아드려요. 카페 이름을 누르면 지도가 열려요.</p>
+    <p>서울에서 공부·노트북 작업하기 좋은 카페를 구글 지도 리뷰로 찾아드려요. 카페 이름을 누르면 네이버 지도가 열려요.</p>
   </header>
   <div id="log"></div>
   <div class="chips" id="chips">
@@ -68,7 +68,7 @@
     return s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
 
-  // [[카페 이름]] → 구글 지도 링크 (서버가 준 링크가 없으면 네이버 지도 검색)
+  // [[카페 이름]] → 네이버 지도 링크 (서버가 '카페이름 + 구' 로 만든 링크, 없으면 이름으로 검색)
   function renderBot(text, links = {}) {
     return escapeHtml(text).replace(/\[\[(.+?)\]\]/g, (_, name) => {
       const raw = name.replace(/&amp;/g, "&").replace(/&#39;/g, "'");

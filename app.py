@@ -9,6 +9,7 @@
 import os
 import re
 from pathlib import Path
+from urllib.parse import quote
 
 import requests
 from dotenv import load_dotenv
@@ -106,10 +107,17 @@ def clean_name(name):
     return " ".join(short.split()) or name
 
 
+def naver_map_url(name, address):
+    """네이버 지도 검색 링크. 같은 이름의 다른 지점이 섞이지 않도록 '카페이름 + 구' 로 검색
+    예) '포티드', '대한민국 서울특별시 서대문구 명물길 36-3' → map.naver.com/p/search/포티드 서대문구"""
+    gu = next((w for w in address.split() if w.endswith("구")), "")
+    return "https://map.naver.com/p/search/" + quote(f"{name} {gu}".strip())
+
+
 def search_cafes(query):
     """구글 지도 텍스트 검색 → 서울 카페 최대 5곳"""
     fields = ",".join("places." + f for f in [
-        "displayName", "formattedAddress", "rating", "userRatingCount", "googleMapsUri",
+        "displayName", "formattedAddress", "rating", "userRatingCount",
         "regularOpeningHours.periods", "currentOpeningHours.openNow", "reviews",
     ])
     res = requests.post(
@@ -135,7 +143,7 @@ def search_cafes(query):
             "open_now": {True: "지금 영업 중", False: "지금 영업 종료"}.get(
                 p.get("currentOpeningHours", {}).get("openNow"), ""),
             "reviews": [" ".join(r.split())[:150] for r in study[:2]],  # 카공 관련 리뷰 2개, 150자까지
-            "url": p.get("googleMapsUri", "").split("&")[0],
+            "url": naver_map_url(clean_name(p["displayName"]["text"]), p["formattedAddress"]),
         })
     return cafes
 
