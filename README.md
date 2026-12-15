@@ -1,4 +1,4 @@
-# 261215_bucheon_chatbot
+# 261215_bucheon_chatbot_jsj
 
 Groq API 로 만든 웹 챗봇 — 서울 카공(공부·노트북) 카페 안내 **카공이** ☕
 
@@ -18,7 +18,7 @@ Groq API 로 만든 웹 챗봇 — 서울 카공(공부·노트북) 카페 안�
 ## 파일 구성
 
 ```
-261215_bucheon_chatbot/
+261215_bucheon_chatbot_jsj/
 ├─ app.py               Flask 서버: Groq 호출 + 구글 지도 검색 + /chat API
 ├─ templates/
 │  └─ index.html        채팅 화면 (카페 이름 → 지도 링크, 다크 모드 지원)
