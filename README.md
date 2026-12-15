@@ -93,5 +93,5 @@ flowchart TD
 |------|-----------|
 | 대화·추천 (기본) | Groq `openai/gpt-oss-20b` |
 | Groq 한도 초과 시 1차 대체 | Groq `openai/gpt-oss-120b` |
-| Groq 한도 초과 시 2차 대체 | Google `gemini-2.5-flash` (OpenAI 호환 API) |
+| Groq 한도 초과 시 2차 대체 | Google `gemini-3.5-flash-lite` (OpenAI 호환 API) |
 | 카페 검색 | Google Places API (New) — Text Search |

@@ -25,7 +25,7 @@ MODELS = ["openai/gpt-oss-20b", "openai/gpt-oss-120b"]
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 if GEMINI_API_KEY.startswith("여기에"):  # .env.example 의 자리표시는 키 없음으로 취급
     GEMINI_API_KEY = ""
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
 MAX_HISTORY = 6  # 모델에 보내는 최근 대화 개수 (Groq 무료 분당 토큰 한도 때문에 짧게)
 STUDY_WORDS = ["콘센트", "와이파이", "wifi", "노트북", "공부", "카공", "조용", "좌석", "넓", "작업"]
