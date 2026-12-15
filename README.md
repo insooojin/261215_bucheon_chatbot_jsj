@@ -23,7 +23,7 @@ Groq API 로 만든 터미널 챗봇입니다.
 | 언어 | Python 3.11 |
 | LLM API | [Groq](https://console.groq.com) · 모델 `openai/gpt-oss-20b` |
 | 지도 API | [Google Places API (New)](https://developers.google.com/maps/documentation/places/web-service/text-search) - Text Search |
-| 검색 API (선택) | [네이버 검색 API](https://developers.naver.com/docs/serviceapi/search/blog/blog.md) - 블로그 검색 |
+| 검색 API (선택) | [NAVER API HUB](https://www.ncloud.com/product/applicationService/naverApiHub) - 블로그 검색 (`/search/v1/blog`) |
 | 라이브러리 | `groq`, `python-dotenv`, `requests` |
 
 ## 실행 방법
@@ -53,11 +53,12 @@ NAVER_CLIENT_SECRET=여기에_네이버_client_secret  # 선택
 |----|:----:|-----------|
 | `GROQ_API_KEY` | ✅ | https://console.groq.com/keys |
 | `GOOGLE_MAPS_API_KEY` | ✅ | [Google Cloud 콘솔](https://console.cloud.google.com) → 프로젝트 만들기 → 결제 계정 연결 → **Places API (New)** 사용 설정 → 사용자 인증 정보 → API 키 만들기 |
-| `NAVER_CLIENT_ID` / `NAVER_CLIENT_SECRET` | 선택 | https://developers.naver.com → 애플리케이션 등록 → 사용 API: **검색**. 없으면 블로그 후기 없이 동작 |
+| `NAVER_CLIENT_ID` / `NAVER_CLIENT_SECRET` | 선택 | [네이버 클라우드 플랫폼](https://www.ncloud.com) 가입 → 콘솔 → Application Services → **NAVER API HUB** → 서비스 이용 신청 → Application 등록(검색 API 선택) → Client ID / Secret. 없으면 블로그 후기 없이 동작 |
 
 > `.env` 는 `.gitignore` 에 등록되어 있어 GitHub 에 올라가지 않습니다.
 > 구글 Places API 는 결제 계정 연결이 필요하지만, 월 무료 사용량 안에서 과제 수준으로는 비용이 들지 않습니다.
 > API 키는 Google Cloud 콘솔에서 **Places API 만 쓰도록 제한**해 두는 것을 권장합니다.
+> 네이버 검색 API 는 2026-07-31 부터 네이버 개발자센터에서 신규 신청이 막히고 **NAVER API HUB** 에서만 발급됩니다 ([공지](https://developers.naver.com/notice/article/32530)). 현재 한시적 무료입니다.
 
 ## 동작 방식
 

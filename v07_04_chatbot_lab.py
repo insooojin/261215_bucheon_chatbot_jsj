@@ -3,7 +3,7 @@
 1. 사용자가 말한 위치(예: 강남역)를 구글 지도(Places API)로 찾아 좌표를 얻음
 2. 그 근처(반경 1km) 카페를 구글 지도에서 검색해 가까운 순으로 정렬
    → 영업시간·지금 영업 중 여부·평점·방문자 리뷰를 함께 가져옴
-3. 카페마다 네이버 블로그 후기를 검색해 카공 정보(콘센트·분위기 등)를 보충 (선택)
+3. 카페마다 네이버 블로그 후기(NAVER API HUB)를 검색해 카공 정보(콘센트·분위기 등)를 보충 (선택)
 4. Groq 가 '검색된 정보 안에서만' 골라 추천 (가게·정보를 지어내지 않음)
 """
 
@@ -23,9 +23,10 @@ load_dotenv()
 
 client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 GOOGLE_API_KEY = os.getenv("GOOGLE_MAPS_API_KEY", "")
+# 네이버 검색 API 는 2026-07-31 부터 NAVER API HUB(네이버 클라우드 플랫폼)에서만 신규 발급됨
 NAVER_HEADERS = {
-    "X-Naver-Client-Id": os.getenv("NAVER_CLIENT_ID", ""),
-    "X-Naver-Client-Secret": os.getenv("NAVER_CLIENT_SECRET", ""),
+    "X-NCP-APIGW-API-KEY-ID": os.getenv("NAVER_CLIENT_ID", ""),
+    "X-NCP-APIGW-API-KEY": os.getenv("NAVER_CLIENT_SECRET", ""),
 }
 # 네이버 키가 있을 때만 블로그 후기 사용 ('여기에_...' 자리표시는 키 없음으로 취급)
 USE_NAVER = all(v and not v.startswith("여기에") for v in NAVER_HEADERS.values())
@@ -145,7 +146,7 @@ def blog_reviews(cafe_name):
     """카페 이름으로 블로그 후기 검색. 실패해도 답변은 계속되도록 빈 목록 반환"""
     try:
         res = requests.get(
-            "https://openapi.naver.com/v1/search/blog.json",
+            "https://naverapihub.apigw.ntruss.com/search/v1/blog",
             params={"query": f"{cafe_name} 카공", "display": 3},
             headers=NAVER_HEADERS,
             timeout=10,
