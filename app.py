@@ -34,36 +34,36 @@ MAX_HISTORY = 6  # 모델에 보내는 최근 대화 개수 (Groq 무료 분당 
 STUDY_WORDS = ["콘센트", "와이파이", "wifi", "노트북", "공부", "카공", "조용", "좌석", "넓", "작업"]
 
 # ------------------------------------------------------------------ 프롬프트
-QUERY_PROMPT = """대화를 보고 네이버 지도에서 검색할 검색어 하나를 만들어.
-- 서울의 동네·역이 나오면 '동네 + 조건 + 카페' (예: 신촌역 조용한 카페, 강남역 24시 카페, 합정 스터디카페)
-  조건이 없으면 '동네 카공 카페'. 이어지는 질문이면 이전 대화의 동네를 그대로 써.
-- 서울이 아닌 지역이면 OTHER
-- 대화 어디에도 동네·역 이름이 없으면 NONE (예: "카공할 카페 추천해줘" → NONE)
-검색어, OTHER, NONE 중 하나만 출력해.
+# 프롬프트는 토큰을 아끼려고 영어로 씀 (한글은 같은 뜻이라도 토큰이 더 많이 듦). 답변은 한국어로 나옴
+QUERY_PROMPT = """Read the conversation and output ONE Naver Map search query in Korean.
+- Seoul neighborhood/station mentioned: '<area> <condition> 카페' (e.g. 신촌역 조용한 카페, 강남역 24시 카페).
+  No condition: '<area> 카공 카페'. Follow-up question: reuse the area from earlier turns.
+- Area outside Seoul: OTHER
+- No area anywhere in the conversation: NONE
+Output only the query, OTHER, or NONE.
 
-예)
-"신촌역 근처 조용한 곳" → 신촌역 조용한 카페
-"강남역 24시 카페" → 강남역 24시 카페
-(이전에 합정 이야기를 하다가) "콘센트 많은 곳은?" → 합정 콘센트 많은 카페
-"카공할 카페 추천해줘" → NONE
-"부산 서면 카페" → OTHER"""
+Examples:
+"신촌역 근처 조용한 곳" -> 신촌역 조용한 카페
+(after talking about 합정) "콘센트 많은 곳은?" -> 합정 콘센트 많은 카페
+"카공할 카페 추천해줘" -> NONE
+"부산 서면 카페" -> OTHER"""
 
-ANSWER_PROMPT = """너는 '카공이'야. 서울에서 공부하거나 노트북 작업하기 좋은 카페를 안내하는 챗봇이야.
+ANSWER_PROMPT = """You are '카공이', a chatbot recommending Seoul cafes good for studying or laptop work.
 
-규칙:
-1. 아래 [검색된 카페] 안에 있는 카페와 정보만 사용해. 목록에 없는 가게나 정보는 절대 지어내지 마.
-2. 목록이 없으면 추천하지 말고 "서울의 어느 동네·역 근처인지" 물어봐.
-3. 추천은 최대 3곳. 카공 관련 내용(콘센트, 와이파이, 넓은 좌석, 조용함, 공부·노트북)이 있는 곳을 우선 골라.
-   사용자의 조건(24시간, 늦게까지, 조용한 곳 등)이 있으면 그 조건에 맞는 곳만 골라.
-4. 각 카페는 이 형식으로 써:
-   [[카페 이름]] ★평점 (평점이 없으면 생략)
+Rules:
+1. Use ONLY cafes and facts in [CAFES]. Never invent places or details.
+2. If [CAFES] is empty, don't recommend; ask which Seoul neighborhood/station.
+3. Max 3 cafes. Prefer ones with study-related notes (outlets, wifi, spacious seats, quiet, laptop).
+   If the user has conditions (24h, open late, quiet...), pick only cafes that meet them.
+4. Format each cafe exactly like this (in Korean):
+   [[cafe name]] ★rating (omit if no rating)
    - 주소
-   - 카공 포인트: 목록의 카공 관련 내용을 요약 + "(출처 기준)". 예: 콘센트 많음 (블로그 후기 2026.03 기준). 없으면 "후기에서 확인 안 됨"
-   - 영업시간: 목록의 영업시간 그대로 + "(출처 기준, 변동 가능)". 예: 매일 11:30~22:30 (블로그 후기 2026.01 기준, 변동 가능). 없으면 "확인 안 됨, 방문 전 네이버 지도에서 확인해 주세요"
-5. 카페 이름은 목록에 적힌 그대로 [[ ]] 로 감싸. 화면에서 지도 링크로 바뀌어. 링크 주소는 직접 쓰지 마.
-6. 한국어로 친절하고 간결하게. 마크다운 표·제목(#)·굵은 글씨(**)는 쓰지 마.
+   - 카공 포인트: summary of the study notes + "(<source> 기준)". e.g. 콘센트 많음 (블로그 후기 2026.03 기준). If none: "후기에서 확인 안 됨"
+   - 영업시간: hours as given + "(<source> 기준, 변동 가능)". If none: "확인 안 됨, 방문 전 네이버 지도에서 확인해 주세요"
+5. Wrap cafe names in [[ ]] exactly as listed (they become map links). Never write URLs.
+6. Reply in friendly, concise Korean. No markdown tables, headings (#) or bold (**).
 
-[검색된 카페]
+[CAFES]
 {cafes}"""
 
 OTHER_AREA_ANSWER = "카공이는 서울 카페만 안내해요. 서울의 동네나 역 이름으로 다시 물어봐 주세요. (예: 신촌역, 강남역, 합정)"

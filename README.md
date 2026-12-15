@@ -106,3 +106,5 @@ flowchart TD
 | 카페 검색 | NAVER API HUB 검색 — 지역 |
 | 정보 보충 ①② | NAVER API HUB 검색 — 블로그, 카페글 |
 | 정보 보충 ③ | Google Places API (New) — Text Search |
+
+> 프롬프트(AI 지시문)는 토큰을 아끼려고 영어로 작성했고, 답변은 한국어로 나옵니다. (한국어 대비 약 30% 적은 토큰)
