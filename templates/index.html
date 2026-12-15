@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>카공이 - 서울 카공 카페 챗봇</title>
+<style>
+  :root {
+    --bg: #f6f1ea; --panel: #fffdf9; --text: #2b2420; --muted: #8a7d72;
+    --accent: #7a4a2a; --bot: #f0e6da; --user: #7a4a2a; --border: #e4d8ca;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1815; --panel: #25201c; --text: #eee5dc; --muted: #a39587;
+      --accent: #d9a27a; --bot: #332b25; --user: #9b6440; --border: #3a322b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+  .app { max-width: 720px; margin: 0 auto; height: 100dvh; display: flex; flex-direction: column; padding: 16px; }
+  header { padding: 8px 4px 14px; border-bottom: 1px solid var(--border); }
+  header h1 { margin: 0; font-size: 1.3rem; }
+  header p { margin: 4px 0 0; color: var(--muted); font-size: .9rem; }
+  #log { flex: 1; overflow-y: auto; padding: 16px 0; display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 85%; padding: 10px 14px; border-radius: 14px; line-height: 1.55; white-space: pre-wrap; word-break: keep-all; }
+  .bot { align-self: flex-start; background: var(--bot); border-bottom-left-radius: 4px; }
+  .user { align-self: flex-end; background: var(--user); color: #fff; border-bottom-right-radius: 4px; }
+  .bot a { color: var(--accent); font-weight: 600; }
+  .typing { color: var(--muted); font-style: italic; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 10px; }
+  .chips button { border: 1px solid var(--border); background: var(--panel); color: var(--text);
+                  border-radius: 999px; padding: 6px 12px; cursor: pointer; font: inherit; font-size: .85rem; }
+  .chips button:hover { border-color: var(--accent); }
+  form { display: flex; gap: 8px; }
+  input { flex: 1; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border);
+          background: var(--panel); color: var(--text); font: inherit; min-width: 0; }
+  form button { padding: 0 18px; border: 0; border-radius: 12px; background: var(--accent);
+                color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  form button:disabled { opacity: .5; cursor: default; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>☕ 카공이</h1>
+    <p>서울에서 공부·노트북 작업하기 좋은 카페를 구글 지도 리뷰로 찾아드려요. 카페 이름을 누르면 지도가 열려요.</p>
+  </header>
+  <div id="log"></div>
+  <div class="chips" id="chips">
+    <button>신촌역 근처 조용한 카공 카페</button>
+    <button>강남역 24시 카페 추천해줘</button>
+    <button>합정 콘센트 많은 카페</button>
+    <button>성수 노트북 하기 좋은 곳</button>
+  </div>
+  <form id="form">
+    <input id="input" placeholder="예) 혜화역 근처에서 공부할 카페" autocomplete="off">
+    <button id="send">보내기</button>
+  </form>
+</div>
+<script>
+  const log = document.getElementById("log");
+  const input = document.getElementById("input");
+  const send = document.getElementById("send");
+  const history = [];
+
+  function escapeHtml(s) {
+    return s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  // [[카페 이름]] → 구글 지도 링크 (서버가 준 링크가 없으면 네이버 지도 검색)
+  function renderBot(text, links = {}) {
+    return escapeHtml(text).replace(/\[\[(.+?)\]\]/g, (_, name) => {
+      const raw = name.replace(/&amp;/g, "&").replace(/&#39;/g, "'");
+      const url = links[raw] || `https://map.naver.com/p/search/${encodeURIComponent(raw)}`;
+      return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener">${name}</a>`;
+    });
+  }
+
+  function add(role, text, links) {
+    const div = document.createElement("div");
+    div.className = `msg ${role}`;
+    if (role === "bot") div.innerHTML = renderBot(text, links); else div.textContent = text;
+    log.appendChild(div);
+    log.scrollTop = log.scrollHeight;
+    return div;
+  }
+
+  async function ask(text) {
+    text = text.trim();
+    if (!text || send.disabled) return;
+    add("user", text);
+    history.push({ role: "user", content: text });
+    input.value = "";
+    send.disabled = true;
+    const typing = add("bot", "구글 지도에서 카페 찾는 중…");
+    typing.classList.add("typing");
+    try {
+      const res = await fetch("/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: history }),
+      });
+      const data = await res.json();
+      typing.remove();
+      if (!res.ok) throw new Error(data.error || "오류가 발생했어요.");
+      add("bot", data.answer, data.links);
+      history.push({ role: "assistant", content: data.answer });
+    } catch (e) {
+      typing.remove();
+      history.pop();  // 실패한 질문은 기록에서 제거
+      add("bot", "⚠️ " + e.message);
+    } finally {
+      send.disabled = false;
+      input.focus();
+    }
+  }
+
+  document.getElementById("form").addEventListener("submit", e => { e.preventDefault(); ask(input.value); });
+  document.getElementById("chips").addEventListener("click", e => {
+    if (e.target.tagName === "BUTTON") ask(e.target.textContent);
+  });
+  add("bot", "안녕하세요! 카공이에요 ☕\n어느 동네·역 근처에서 공부하거나 노트북 작업할 카페를 찾으세요?\n(예: 신촌역, 강남역, 합정, 성수)");
+
+  // 주소에 ?q=질문 이 있으면 바로 물어보기 (예: http://127.0.0.1:5000/?q=신촌역 조용한 카페)
+  const q = new URLSearchParams(location.search).get("q");
+  if (q) ask(q);
+</script>
+</body>
+</html>
